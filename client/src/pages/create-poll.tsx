@@ -1,0 +1,277 @@
+import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowLeft, Plus, X, Upload, Loader2, Image as ImageIcon } from "lucide-react";
+import { Link } from "wouter";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+
+interface PollOptionInput {
+  id: string;
+  text: string;
+  imageUrl: string;
+}
+
+export default function CreatePoll() {
+  const { user } = useAuth();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [options, setOptions] = useState<PollOptionInput[]>([
+    { id: "1", text: "", imageUrl: "" },
+    { id: "2", text: "", imageUrl: "" },
+  ]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const addOption = () => {
+    setOptions([
+      ...options,
+      { id: Date.now().toString(), text: "", imageUrl: "" },
+    ]);
+  };
+
+  const removeOption = (id: string) => {
+    if (options.length > 2) {
+      setOptions(options.filter((opt) => opt.id !== id));
+    }
+  };
+
+  const updateOption = (id: string, field: keyof PollOptionInput, value: string) => {
+    setOptions(
+      options.map((opt) => (opt.id === id ? { ...opt, [field]: value } : opt))
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!title.trim()) {
+      toast({
+        title: "Error",
+        description: "Please enter a poll title",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const validOptions = options.filter((opt) => opt.text.trim());
+    if (validOptions.length < 2) {
+      toast({
+        title: "Error",
+        description: "Please add at least 2 options",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const response = await apiRequest("POST", "/api/polls", {
+        title: title.trim(),
+        description: description.trim() || null,
+        options: validOptions.map((opt, index) => ({
+          text: opt.text.trim(),
+          imageUrl: opt.imageUrl.trim() || null,
+          orderIndex: index,
+        })),
+      });
+
+      const poll = await response.json();
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/polls"] });
+      
+      toast({
+        title: "Success",
+        description: "Poll created successfully!",
+      });
+      
+      setLocation("/");
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to create poll",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="border-b">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <Link href="/">
+            <Button variant="ghost" data-testid="button-back">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to Dashboard
+            </Button>
+          </Link>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-8">
+          <h1 className="text-4xl font-bold mb-2" data-testid="text-page-title">Create New Poll</h1>
+          <p className="text-muted-foreground text-lg">
+            Set up your voting poll with options and images
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <Card>
+            <CardHeader>
+              <CardTitle>Poll Details</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="space-y-2">
+                <Label htmlFor="title" className="text-base font-medium">
+                  Poll Title *
+                </Label>
+                <Input
+                  id="title"
+                  placeholder="e.g., Vote for your favorite candidate"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                  className="h-12 text-lg"
+                  data-testid="input-poll-title"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="description" className="text-base font-medium">
+                  Description (optional)
+                </Label>
+                <Textarea
+                  id="description"
+                  placeholder="Add more details about this poll..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={3}
+                  className="resize-none text-base"
+                  data-testid="input-poll-description"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Voting Options</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {options.map((option, index) => (
+                <div
+                  key={option.id}
+                  className="p-6 border rounded-lg space-y-4 bg-card"
+                  data-testid={`option-${index}`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="font-semibold text-lg">Option {index + 1}</h3>
+                    {options.length > 2 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeOption(option.id)}
+                        data-testid={`button-remove-option-${index}`}
+                      >
+                        <X className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor={`option-text-${option.id}`}>
+                      Option Text *
+                    </Label>
+                    <Input
+                      id={`option-text-${option.id}`}
+                      placeholder="Enter option name"
+                      value={option.text}
+                      onChange={(e) => updateOption(option.id, "text", e.target.value)}
+                      required
+                      className="h-12"
+                      data-testid={`input-option-text-${index}`}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor={`option-image-${option.id}`}>
+                      Image URL (optional)
+                    </Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id={`option-image-${option.id}`}
+                        type="url"
+                        placeholder="https://example.com/image.jpg"
+                        value={option.imageUrl}
+                        onChange={(e) => updateOption(option.id, "imageUrl", e.target.value)}
+                        className="h-12"
+                        data-testid={`input-option-image-${index}`}
+                      />
+                    </div>
+                    {option.imageUrl && (
+                      <div className="mt-2 rounded-lg overflow-hidden aspect-video bg-muted border">
+                        <img
+                          src={option.imageUrl}
+                          alt={option.text || `Option ${index + 1}`}
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={addOption}
+                className="w-full h-12"
+                data-testid="button-add-option"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Add Another Option
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div className="flex gap-4">
+            <Link href="/" className="flex-1">
+              <Button type="button" variant="outline" className="w-full h-12" data-testid="button-cancel">
+                Cancel
+              </Button>
+            </Link>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="flex-1 h-12 text-base font-medium"
+              data-testid="button-create"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Creating Poll...
+                </>
+              ) : (
+                "Create Poll"
+              )}
+            </Button>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}
